@@ -646,7 +646,13 @@ window.addEventListener('DOMContentLoaded',async()=>{
   for(const [key,value] of Object.entries(COURSE_DATA)) {
     for(const row of [...value.cards,...value.questions]) all.set(row.id,row);
   }
-  if('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  if('serviceWorker' in navigator && location.protocol!=='file:') {
+    const hadController=!!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{
+      if(hadController)toast('新版已就绪，本组完成后刷新即可。');
+    });
+  }
   vault.watch((text,changed)=>{
     const label=$('#sync-status');
     if(label)label.textContent=text;
