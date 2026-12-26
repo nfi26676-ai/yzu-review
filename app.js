@@ -297,7 +297,7 @@ function englishWords(text,view) {
     return `<button data-action="blank" class="blank" aria-label="看这个词" data-word="${esc(word)}">${'_'.repeat(Math.min(word.length,10))}</button>`;
   });
 }
-function contentCard(item,run,revealed) {
+function contentCard(item,run) {
   const s=run.s;
   if(s==='e') {
     const modes=[['original','原文'],['cloze','挖空'],['initial','首字母']];
@@ -307,8 +307,8 @@ function contentCard(item,run,revealed) {
   const body=s==='m'?esc(item.a).replace(/[(（]([^()（）]+)[)）]/g,'<mark>$1</mark>'):formatAnswer(item.a);
   return `<h2 class="stem">${esc(item.q)}</h2>
     ${item.hint?`<details><summary>${s==='x'?'回忆提示':'指定词提示'}</summary><p>${esc(item.hint)}</p></details>`:''}
-    ${revealed?`<div class="answer ${s==='t'?'english':''}">${body}</div>
-    ${item.more?`<details><summary>展开补充知识和常见问法</summary>${formatAnswer(item.more)}</details>`:''}`:''}`;
+    <div class="answer ${s==='t'?'english':''}">${body}</div>
+    ${item.more?`<details><summary>展开补充知识和常见问法</summary>${formatAnswer(item.more)}</details>`:''}`;
 }
 function choiceBody(item,run,revealed) {
   const picked=run.choices[item.id]||'';
@@ -340,20 +340,20 @@ function studyPage() {
   const {ids,pos,s}=run;
   const id=ids[pos], item=all.get(id), star=state.stars[id];
   const cards=id[1]==='c', choice=!!item.o;
-  const revealed=run.revealed[id]||cards&&s==='e';
+  const revealed=run.revealed[id];
   const marked=id in run.results;
   let actions;
   if(choice) {
     actions=revealed?button('advance',(pos===ids.length-1?'本组小结':'下一题')+icon('go',18),'solid full'):
       button('reveal','提交答案','solid full',run.choices[id]?'':'disabled');
-  } else if(!revealed) {
-    actions=button('reveal',icon('eye',19)+(cards?'查看背诵内容':'查看参考答案'),'solid full');
+  } else if(!cards&&!revealed) {
+    actions=button('reveal',icon('eye',19)+'查看参考答案','solid full');
   } else {
     actions=`<div class="actions">${button('mark:no',icon('reset',18)+'再练一次','outline')}${button('mark:yes',tick+(cards?'记住了':'答对了'),'solid')}</div>`;
   }
   const subtitle=item.ref||subjectData(s).groups[item.g];
   const num=cards?'第 '+id.slice(2)+' 条':item.kind;
-  const content=cards?contentCard(item,run,revealed):choice?choiceBody(item,run,revealed):writtenBody(item,run,revealed);
+  const content=cards?contentCard(item,run):choice?choiceBody(item,run,revealed):writtenBody(item,run,revealed);
   return `${topBar('leave',sessionTitle(run),tool('jump','list','组内目录'))}
     <div class="sheet study ${s}">
       <div class="row between"><div class="row"><span class="tag">${esc(num)}</span><small>${esc(subtitle)}</small></div>
