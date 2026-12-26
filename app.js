@@ -58,6 +58,7 @@ function showAuth(mode=formMode) {
         <label>${importing?'备份密码':'密码'}<span class="field">${icon('lock',19)}
           <input id="password" type="password" autocomplete="${login?'current-password':'new-password'}" required maxlength="128" placeholder="${login||importing?'输入密码':'至少 6 位，请用本站专用密码'}">
           ${tool('eye','eye','显示密码')}</span></label>
+        <label class="remember"><input id="remember" type="checkbox" checked>在此设备保持登录</label>
         <div role="alert" id="error"></div>
         <button id="submit" class="solid full">${login?'登录':importing?'恢复进度':'注册并开始学习'} ${icon('go',19)}</button>
       </form>
@@ -77,21 +78,28 @@ function showAuth(mode=formMode) {
   $('#account').onsubmit=async event=>{
     event.preventDefault();
     const submit=$('#submit');
+    if(submit.disabled)return;
     const name=$('#username').value.trim();
     const pass=$('#password').value;
+    const keep=$('#remember').checked;
     submit.disabled=true;
     $('#error').textContent='';
     try {
       if(!all.size) throw Error('题库仍在加载，请稍后重试。如一直未加载，请刷新网页。');
       const data=await vault.enter(mode,name,pass,$('#backup')?.files[0]);
-      state=data;
-      user=name;
-      history.replaceState({page:'home'},'');
-      render('home');
+      const saved=await vault.remember(keep);
+      openHome(name,data);
+      if(!saved)toast('当前浏览器无法保持登录，下次打开需重新输入密码。');
       if(!localStorage.getItem('shiye.guide') && !standalone()) guide();
     } catch(error) {report(error);}
     finally {submit.disabled=false;}
   };
+}
+function openHome(name,data) {
+  state=data;
+  user=name;
+  history.replaceState({page:'home'},'');
+  render('home');
 }
 function standalone() {
   return navigator.standalone || matchMedia('(display-mode:standalone)').matches;
@@ -114,7 +122,8 @@ function guide(kind) {
   try {localStorage.setItem('shiye.guide','1');} catch {}
 }
 function storageGuide() {
-  openPanel('进度存在哪？',`<p>账号和学习记录加密保存在当前设备、当前浏览器里。每次登录请使用相同入口和账号。注册时请使用独立密码，忘记后无法找回。</p>
+  openPanel('进度存在哪？',`<p>学习记录加密保存在本机浏览器里。请使用本站专用密码，忘记后无法找回。</p>
+    <p>勾选「在此设备保持登录」后，从同一入口打开就能继续学习。公用设备请取消勾选，或用完后在「我的」里退出登录。</p>
     <p>换设备、清理浏览器数据或切换到桌面版之前，先到「我的」导出备份。再从新设备登录页选择「导入进度」，输入原密码。请避免用无痕窗口学习。</p>
     ${button('close','明白了','solid full')}`);
 }
@@ -288,10 +297,14 @@ function relatedIDs(run) {
 function formatAnswer(value) {
   return value.split('\n').map(line=>`<p>${esc(line).replace(/^(\d+\. [^：]{1,22}：)/,'<b>$1</b>')}</p>`).join('');
 }
+function englishPassage(value) {
+  const sentences=value.match(/\S[\s\S]*?(?:[.!?][”"’']*(?=\s|$)|$)/g)||[];
+  return `<ol class="english passage" lang="en" role="list">${sentences.map(sentence=>`<li>${esc(sentence)}</li>`).join(' ')}</ol>`;
+}
 function contentCard(item,run) {
   const s=run.s;
   if(s==='e') {
-    return `<h2>${esc(item.q)}</h2><p class="english">${esc(item.a)}</p>`;
+    return `<h2 lang="en">${esc(item.q)}</h2>${englishPassage(item.a)}`;
   }
   const body=s==='m'?esc(item.a).replace(/[(（]([^()（）]+)[)）]/g,'<mark>$1</mark>'):formatAnswer(item.a);
   return `<h2 class="stem">${esc(item.q)}</h2>
@@ -322,7 +335,7 @@ function writtenBody(item,run,revealed) {
     ${item.hint?`<details ${s==='e'?'open':''}><summary>${s==='e'?'首句提示':'指定词提示'}</summary><p>${esc(item.hint)}</p></details>`:''}
     <textarea id="draft" rows="${s==='e'?7:4}" maxlength="6000" placeholder="${s==='e'?'默写完整段落…':s==='t'?'写下你的英文译文…':'写下答案或先在心里回忆…'}" aria-label="我的答案">${esc(state.drafts[item.id])}</textarea>
     <small>草稿自动保存在本机</small>
-    ${revealed?`<div class="answer"><b>参考${s==='t'?'译文':s==='e'?'原文':'答案'}</b><div class="${['t','e'].includes(s)?'english':''}">${formatAnswer(item.a)}</div>
+    ${revealed?`<div class="answer"><b>参考${s==='t'?'译文':s==='e'?'原文':'答案'}</b>${s==='e'?englishPassage(item.a):`<div class="${s==='t'?'english':''}">${formatAnswer(item.a)}</div>`}
     ${item.note?`<p>${esc(item.note)}</p>`:''}</div>`:''}`;
 }
 function studyPage() {
@@ -348,7 +361,7 @@ function studyPage() {
     <div class="sheet study ${s}">
       <div class="row between"><div class="row"><span class="tag">${esc(num)}</span><small>${esc(subtitle)}</small></div>
       ${button('star',icon('star',23,star),'iconbtn '+(star?'gold':''),`aria-label="${star?'取消收藏':'收藏本条'}"`)}</div>
-      <div class="steps">${ids.map((k,i)=>button('jump:'+i,String(i+1),[i===pos?'here':'',k in run.results?(run.results[k]?'yes':'no'):''].join(' '),`aria-label="跳到第 ${i+1} 项"`)).join('')}</div>
+      ${s==='e'&&ids.length===1?'':`<div class="steps">${ids.map((k,i)=>button('jump:'+i,String(i+1),[i===pos?'here':'',k in run.results?(run.results[k]?'yes':'no'):''].join(' '),`aria-label="跳到第 ${i+1} 项"`)).join('')}</div>`}
       <article>${content}</article>
       ${cards&&item.also?`<small>已合并原资料中相同的第 ${item.also.join('、')} 条。</small>`:''}
       ${marked&&!choice?`<small class="selfstatus">本次已标记为「${run.results[id]?'已掌握':'待回顾'}」，可以重新选择。</small>`:''}
@@ -531,9 +544,9 @@ window.addEventListener('popstate',e=>{
   if(!['stars','wrong','me','catalog'].includes(page)||page==='catalog'&&!catalog)page='home';
   render(page);
 });
-showAuth();
-window.addEventListener('DOMContentLoaded',()=>{
+window.addEventListener('DOMContentLoaded',async()=>{
   if(typeof COURSE_DATA==='undefined') {
+    showAuth();
     $('#error').innerHTML='题库加载失败。请检查网络后 '+button('reload','刷新页面','textbtn');
     $('#error button').onclick=()=>location.reload();
     return;
@@ -542,5 +555,8 @@ window.addEventListener('DOMContentLoaded',()=>{
     for(const row of [...value.cards,...value.questions]) all.set(row.id,row);
   }
   if('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  const saved=await vault.restore();
+  if(saved)openHome(saved.name,saved.state);
+  else showAuth();
 });
 

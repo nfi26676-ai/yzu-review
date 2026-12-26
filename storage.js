@@ -1,6 +1,7 @@
-// The passphrase stays on the device. Only encrypted records are persisted.
+// Learning records are encrypted. Remembered sign-ins use a non-exportable CryptoKey.
 const vault = (() => {
   const prefix = 'shiye.v1.';
+  const sessionId = prefix+'session';
   const encoder = new TextEncoder();
   let active;
   let pending = Promise.resolve();
@@ -18,6 +19,63 @@ const vault = (() => {
     try { return localStorage.getItem(prefix+'last') || ''; }
     catch { return ''; }
   }
+  function deviceKey(operation, value) {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('shiye-login', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('session');
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(Error('当前设备暂时无法保持登录。'));
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction('session', operation==='get'?'readonly':'readwrite');
+          const store = tx.objectStore('session');
+          const result = operation==='put'?store.put(value,'active'):store[operation]('active');
+          tx.oncomplete = () => resolve(result.result);
+          tx.onabort = () => reject(tx.error);
+        } catch (error) {
+          reject(error);
+        } finally {
+          db.close();
+        }
+      };
+    });
+  }
+  async function forget() {
+    localStorage.removeItem(sessionId);
+    await deviceKey('delete').catch(()=>{});
+  }
+  async function remember(enabled) {
+    if(!enabled) {
+      await forget();
+      return true;
+    }
+    localStorage.removeItem(sessionId);
+    try {
+      const token=base64(random(16));
+      await deviceKey('put',{token,name:active.name,key:active.key});
+      localStorage.setItem(sessionId,token);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async function restore() {
+    try {
+      const token=localStorage.getItem(sessionId);
+      if(!token)return null;
+      const saved=await deviceKey('get');
+      if(!saved?.key || saved.token!==token || saved.name!==last())return null;
+      const raw=localStorage.getItem(id(saved.name));
+      if(!raw)return null;
+      const data=await unpack(raw,null,saved.key);
+      if(localStorage.getItem(sessionId)!==token)return null;
+      active={key:data.key,salt:data.salt,name:saved.name,raw};
+      return {name:saved.name,state:data.state};
+    } catch {
+      return null;
+    }
+  }
   async function derive(pass, salt) {
     const password = await crypto.subtle.importKey('raw',encoder.encode(pass),'PBKDF2',false,['deriveKey']);
     return crypto.subtle.deriveKey({
@@ -29,10 +87,10 @@ const vault = (() => {
     const sealed = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(name)},key,encoder.encode(data));
     return JSON.stringify({app:'shiye-1',name,salt,iv:base64(iv),payload:base64(new Uint8Array(sealed))});
   }
-  async function unpack(raw,pass) {
+  async function unpack(raw,pass,storedKey) {
     const saved = JSON.parse(raw);
     if(saved.app!=='shiye-1'||!validName(saved.name)) throw Error('请选择拾页导出的备份文件。');
-    const key=await derive(pass,saved.salt);
+    const key=storedKey??await derive(pass,saved.salt);
     try {
       const buffer=await crypto.subtle.decrypt({
         name:'AES-GCM',iv:bytes(saved.iv),additionalData:encoder.encode(saved.name)
@@ -91,5 +149,10 @@ const vault = (() => {
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
-  return {last,enter,save,exportFile,logout:async()=>{await pending;active=null;}};
+  async function logout() {
+    await forget();
+    await pending.catch(()=>{});
+    active=null;
+  }
+  return {last,enter,remember,restore,save,exportFile,logout};
 })();
