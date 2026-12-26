@@ -330,9 +330,47 @@ function catalogPage() {
     <div class="sectionhead row between"><h3>分组目录</h3><small>${cards?'已掌握':'已答对'} ${mastered(rows)} / ${rows.length}</small></div>
     ${groupMarkup}`;
 }
+// Persist a random seed per attempt. All stored choice letters remain canonical,
+// so past results, drafts and cross-device resumes keep their meaning.
+const choiceLetters='ABCDEF';
+function newShuffleSeed() {
+  return typeof crypto!=='undefined'&&crypto.getRandomValues?
+    crypto.getRandomValues(new Uint32Array(1))[0]:Math.floor(Math.random()*4294967296);
+}
+function ensureChoiceShuffle(run) {
+  if(Number.isInteger(run.shuffleSeed))return false;
+  run.shuffleSeed=newShuffleSeed();
+  // A legacy attempt may already contain answers: never move those choices.
+  run.legacyFixedChoices=Object.keys(run.choices||{});
+  return true;
+}
+function choiceOrder(item,run) {
+  const original=Array.from(item.o,(_,i)=>i);
+  if(!Number.isInteger(run.shuffleSeed)||(run.legacyFixedChoices||[]).includes(item.id))return original;
+  let seed=run.shuffleSeed>>>0;
+  for(const c of item.id)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+  function random(){
+    seed=(seed+0x6D2B79F5)>>>0;
+    let t=Math.imul(seed^(seed>>>15),seed|1);
+    t^=t+Math.imul(t^(t>>>7),t|61);
+    return ((t^(t>>>14))>>>0)/4294967296;
+  }
+  // A positional option like "以上都对" must remain after the choices it refers to.
+  const dependent=i=>/^(?:以上|上述|前(?:面|两|三|四)).*(?:都|均|全|正确|错误|对)/.test(item.o[i]);
+  const main=original.filter(i=>!dependent(i));
+  const tail=original.filter(dependent);
+  for(let i=main.length-1;i>0;i--){
+    const j=Math.floor(random()*(i+1));
+    [main[i],main[j]]=[main[j],main[i]];
+  }
+  return [...main,...tail];
+}
+function displayAnswer(item,run,canonical) {
+  return choiceOrder(item,run).map((source,i)=>canonical.includes(choiceLetters[source])?choiceLetters[i]:'').filter(Boolean).join('、');
+}
 function startRun(s,mode,ids,number=0,pos=0) {
   current=s+mode;
-  state.sessions[current]={s,mode,ids,number,pos,results:{},choices:{},revealed:{}};
+  state.sessions[current]={s,mode,ids,number,pos,results:{},choices:{},revealed:{},shuffleSeed:newShuffleSeed()};
   resumeRun(current);
 }
 function resumeRun(key) {
@@ -340,6 +378,7 @@ function resumeRun(key) {
   const run=state.sessions[key];
   state.last=key;
   run.touched=Date.now();
+  ensureChoiceShuffle(run);
   if(['questions','cards'].includes(run.mode))catalog={s:run.s,mode:run.mode};
   save();
   navigate(run.finished?'done':'learn');
@@ -390,18 +429,18 @@ function contentCard(item,run) {
 }
 function choiceBody(item,run,revealed) {
   const picked=run.choices[item.id]||'';
-  const opts=item.o.map((v,i)=>{
-    const letter='ABCDEF'[i];
-    const chosen=picked.includes(letter);
-    const good=item.a.includes(letter);
+  const opts=choiceOrder(item,run).map((source,i)=>{
+    const v=item.o[source],canonical=choiceLetters[source],letter=choiceLetters[i];
+    const chosen=picked.includes(canonical);
+    const good=item.a.includes(canonical);
     let css=chosen?'chosen':'';
     if(revealed)css=good?'correct':chosen?'incorrect':'';
-    return button('pick:'+letter,`<span>${letter}</span><div>${esc(v)}</div>${revealed&&good?tick:revealed&&chosen?icon('close',18):''}`,'option '+css,
+    return button('pick:'+canonical,`<span>${letter}</span><div>${esc(v)}</div>${revealed&&good?tick:revealed&&chosen?icon('close',18):''}`,'option '+css,
       `aria-pressed="${chosen}" ${revealed?'disabled':''}`);
   }).join('');
   const ok=picked===item.a;
   return `<h2 class="stem">${esc(item.q)}</h2><div class="options">${opts}</div>
-    ${revealed?`<div class="feedback ${ok?'':'mistake'}"><b>${ok?'回答正确':'已加入错题本'}</b><p>参考答案　${item.a.split('').join('、')}</p>
+    ${revealed?`<div class="feedback ${ok?'':'mistake'}"><b>${ok?'回答正确':'已加入错题本'}</b><p>你的答案　${displayAnswer(item,run,picked)||'未选择'}</p><p>参考答案　${displayAnswer(item,run,item.a)}</p>
       ${item.note?`<p>${esc(item.note)}</p>`:''}</div>`:''}`;
 }
 function writtenBody(item,run,revealed) {
@@ -418,6 +457,7 @@ function studyPage() {
   const {ids,pos,s}=run;
   const id=ids[pos], item=all.get(id), star=state.stars[id];
   const cards=id[1]==='c', choice=!!item.o;
+  if(choice&&ensureChoiceShuffle(run))save();
   const revealed=run.revealed[id]&&(!choice||!!run.choices[id]);
   const marked=id in run.results;
   let actions;
@@ -597,7 +637,7 @@ async function handle(buttonEl) {
       delete run.revealed[id];
       const picked=run.choices[id]||'';
       const result=picked.includes(value)?picked.replace(value,''):[...picked,value].sort().join('');
-      run.choices[id]=item.a.length===1?value:result;
+      run.choices[id]=item.kind==='多选'?result:value;
       save();render('learn',false);break;
     }
     case 'reveal':

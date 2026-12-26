@@ -1,4 +1,4 @@
-const VERSION='shiye-1.1.4';
+const VERSION='shiye-1.1.5';
 const FILES=['./','index.html','style.css','content.js','storage.js','app.js','icons.js','campus.webp','app.webmanifest','icon-192.png','icon-512.png'];
 const urls=FILES.map(name=>new URL(name,self.registration.scope).href);
 self.addEventListener('install',event=>{
