@@ -10,7 +10,7 @@ const subjects = {
 };
 const all = new Map();
 let user, state, screen='home', catalog, current, toastTimer;
-let formMode=vault.last()?'login':'signup';
+let formMode='login';
 const esc = x => String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brand = `<div class="brand"><img src="icon-192.png" alt="">拾页<span>期末复习站</span></div>`;
 const logo = s => `<div class="subject-icon ${s}">${icon(subjects[s].icon,24)}</div>`;
@@ -32,7 +32,7 @@ function report(error) {
   const msg=error.name==='QuotaExceededError'?'本机存储空间不足，请清理空间后重试。':
     error.name==='SecurityError'?'当前浏览器禁止本地存储，请在系统浏览器允许存储后重试。':
     error instanceof SyntaxError?'备份文件格式不正确。':error.message;
-  if($('#error')) $('#error').textContent=msg;
+  if($('#error')&&(!panel.contains($('#error'))||panel.open)) $('#error').textContent=msg;
   else openPanel('记录未能保存',`<p>${esc(msg)}</p>`);
 }
 function save() {
@@ -47,7 +47,7 @@ function showAuth(mode=formMode) {
     <div class="welcome"><div class="entry">
       ${brand}
       <h1>${login?'欢迎回来':importing?'导入学习进度':'开始你的复习'}</h1>
-      <p class="intro">${login?'登录后，接着上次的位置继续学。':importing?'选择拾页备份，输入原密码恢复记录。':'用一个本机账号，记住四科的学习进度。'}</p>
+      <p class="intro">${login?'用同一个云账号，在不同设备接着学。':importing?'选择拾页备份，输入原密码恢复记录。':'创建云账号，四科学习进度自动加密同步。'}</p>
       ${importing?'':`<div class="switch auth-switch">
         ${button('auth:login','登录',login?'active':'')}${button('auth:signup','注册',login?'':'active')}
       </div>`}
@@ -62,6 +62,7 @@ function showAuth(mode=formMode) {
         <div role="alert" id="error"></div>
         <button id="submit" class="solid full">${login?'登录':importing?'恢复进度':'注册并开始学习'} ${icon('go',19)}</button>
       </form>
+      <p class="auth-info">${login?'旧版账号请先在原入口登录，再点「开启云同步」。':importing?'导入后可在「我的」开启云同步。':'请使用昵称和专用密码。密码忘记后无法找回。'}</p>
       <div class="row between secondary">
         ${importing?button('auth:login','返回登录'):button('auth:import',icon('up',16)+'导入进度')}
         ${button('storage',icon('info',16)+'进度存在哪？')}
@@ -82,7 +83,9 @@ function showAuth(mode=formMode) {
     const name=$('#username').value.trim();
     const pass=$('#password').value;
     const keep=$('#remember').checked;
+    const label=submit.innerHTML;
     submit.disabled=true;
+    submit.textContent=login?'正在登录…':importing?'正在导入…':'正在注册…';
     $('#error').textContent='';
     try {
       if(!all.size) throw Error('题库仍在加载，请稍后重试。如一直未加载，请刷新网页。');
@@ -92,7 +95,7 @@ function showAuth(mode=formMode) {
       if(!saved)toast('当前浏览器无法保持登录，下次打开需重新输入密码。');
       if(!localStorage.getItem('shiye.guide') && !standalone()) guide();
     } catch(error) {report(error);}
-    finally {submit.disabled=false;}
+    finally {submit.disabled=false;submit.innerHTML=label;}
   };
 }
 function openHome(name,data) {
@@ -111,20 +114,22 @@ function guide(kind) {
     '点「共享」按钮，找到「添加到主屏幕」。如果看不到，可在「编辑操作」里添加。',
     '如有「作为网页 App 打开」，将它打开，再点「添加」。'
   ]:[
-    '用手机自带浏览器或 Chrome 打开本站。',
-    '点浏览器菜单，找「添加到桌面」「添加到主屏幕」或「安装应用」。部分版本在「安装并创建快捷方式」里。',
-    '确认名称为「拾页」，再点「添加」或「安装」。没有这个选项时可先收藏网页。'
+    '用手机自带的浏览器打开「拾页」。',
+    '点浏览器菜单里的「收藏」或星标，将网页加入收藏。',
+    '打开「收藏」或「书签」，找到刚收藏的「拾页」。',
+    '长按「拾页」，选择「添加到桌面」，再确认添加。'
   ];
   openPanel('添加到手机桌面',`<div class="switch">${button('guide:ios','苹果 iPhone',ios?'active':'')}${button('guide:android','安卓 Android',!ios?'active':'')}</div>
     <ol class="instructions">${steps.map(t=>`<li>${t}</li>`).join('')}</ol>
-    <p class="subtle">微信里请点右上角「…」选择在浏览器打开。建议先添加，再从桌面图标注册。不同入口的存储可能独立，已有记录可用备份迁移。</p>
+    ${ios?'':'<p>长按后没有这个选项？回到网页，在浏览器菜单里找「添加到桌面」「添加到主屏幕」或「安装应用」。</p>'}
+    <p class="subtle">在 QQ 或微信里，点右上角「…」选择在浏览器打开。添加后，从桌面图标第一次进入时登录同一云账号，即可同步进度。</p>
     <div class="actions">${button('copy','复制网址','outline')}${button('close','知道了','solid')}</div>`);
   try {localStorage.setItem('shiye.guide','1');} catch {}
 }
 function storageGuide() {
-  openPanel('进度存在哪？',`<p>学习记录加密保存在本机浏览器里。请使用本站专用密码，忘记后无法找回。</p>
+  openPanel('进度存在哪？',`<p>云账号的四科进度、错题、收藏、答题草稿和学习位置会在本机加密后同步到 Supabase 东京数据库。请用昵称和专用密码，密码忘记后无法找回。</p>
     <p>勾选「在此设备保持登录」后，从同一入口打开就能继续学习。公用设备请取消勾选，或用完后在「我的」里退出登录。</p>
-    <p>换设备、清理浏览器数据或切换到桌面版之前，先到「我的」导出备份。再从新设备登录页选择「导入进度」，输入原密码。请避免用无痕窗口学习。</p>
+    <p>旧版账号只保存在原来的入口，请先在那里开启云同步。换设备前，到「我的」确认已同步。离线时会先保存在本机，恢复网络后自动重试，也可导出加密备份。</p>
     ${button('close','明白了','solid full')}`);
 }
 const navItems=[['home','home','学习'],['wrong','wrong','错题本'],['stars','star','收藏'],['me','user','我的']];
@@ -137,6 +142,7 @@ function frame(page,body) {
 function render(page,top=true) {
   screen=page;
   if(panel.open) panel.close();
+  if(panel.querySelector('#promote'))panel.innerHTML='';
   const pages={home:homePage,me:mePage,catalog:catalogPage,learn:studyPage,done:summaryPage,wrong:shelfPage,stars:shelfPage};
   frame(page,pages[page]());
   if(top) window.scrollTo(0,0);
@@ -168,15 +174,47 @@ function homePage() {
   return `<section class="hero">
     <div class="banner">
     <h1>${resume?'接着上次学':'从哪一科开始？'}</h1>
-    <p>${resume?sessionTitle(last)+' · '+(last.pos+1)+' / '+last.ids.length:'选一科，按顺序学。'}</p>
+    <p>${resume?sessionTitle(last)+(last.ids.length>1?' · '+(last.pos+1)+' / '+last.ids.length:''):'选一科，按顺序学。'}</p>
     ${resume?button('resume:'+state.last,'继续学习 '+icon('go',18),'solid'):''}
     </div><div class="landscape"></div></section>
+    ${syncBar()}
     <div class="row between sectionhead"><h2>我的科目</h2>${button('search',icon('search',18)+'查找内容','textbtn')}</div>
     <div class="grid">${courses}</div>`;
 }
+function syncBar() {
+  const info=vault.info();
+  return info.cloud?`<div class="syncbar"><span id="sync-status" role="status">${esc(info.status)}</span>${button('sync','立即同步','textbtn')}</div>`:
+    `<div class="syncbar local"><span>进度仅在本机</span>${button('promote','开启云同步','textbtn')}</div>`;
+}
+function promoteDialog() {
+  openPanel('开启云同步',`<p>用原密码将此账号的学习记录加密同步到云端。本机保留原记录。若云端已有同名同密码的账号，会合并两边的学习进度。</p>
+    <form id="promote"><label>云账号名<span class="field"><input id="newname" autocomplete="username" maxlength="20" required value="${esc(user)}"></span></label>
+    <label>原本机密码<span class="field"><input id="original" type="password" autocomplete="current-password" required placeholder="输入原密码确认"></span></label>
+    <div role="alert" id="error"></div><button class="solid full" id="submit">开启云同步</button></form>`);
+  const form=$('#promote');
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const ok=$('#submit'), name=$('#newname').value.trim(), pass=$('#original').value;
+    if(ok.disabled)return;
+    ok.disabled=true;ok.textContent='正在同步…';$('#error').textContent='';
+    panel.querySelector('button').disabled=true;
+    panel.oncancel=event=>event.preventDefault();
+    try {
+      const result=await vault.promote(name,pass);
+      openHome(name,result.state);
+      toast(!result.remembered?'已开启同步，下次打开需重新登录':vault.info().dirty?'已绑定账号，进度等待同步':'已开启云同步');
+    }catch(err){ report(err); }
+    finally {
+      panel.oncancel=null;
+      if(panel.querySelector('button'))panel.querySelector('button').disabled=false;
+      ok.disabled=false;ok.textContent='开启云同步';
+    }
+  };
+}
 function mePage() {
-  return `<section class="sheet"><div class="row"><div class="avatar">${esc(user[0])}</div><div><h2>${esc(user)}</h2><small>本机账号</small></div></div>
-    <p class="note">进度自动保存在当前浏览器。更换设备、浏览器或清理数据前，请先导出备份。用登录页的「导入进度」和原密码恢复。</p>
+  return `<section class="sheet"><div class="row"><div class="avatar">${esc(user[0])}</div><div><h2>${esc(user)}</h2><small>${vault.info().cloud?'云账号':'本机账号'}</small></div></div>
+    ${syncBar()}
+    <p class="note">${vault.info().cloud?'进度、错题、收藏和草稿自动同步。换设备前请确认显示「已同步」，再用同一账号登录。':'开启云同步后，从 QQ、微信、浏览器或桌面打开，都能登录同一账号继续学。'}</p>
     ${[['export','download','导出进度备份'],['storage','lock','账号与记录说明'],['guide','mobile','添加到手机桌面'],['copy','copy','复制网站链接'],['logout','logout','退出登录']].map(([key,img,text])=>button(key,icon(img)+text+nextIcon,'rowbtn')).join('')}
     </section>`;
 }
@@ -297,18 +335,26 @@ function relatedIDs(run) {
 function formatAnswer(value) {
   return value.split('\n').map(line=>`<p>${esc(line).replace(/^(\d+\. [^：]{1,22}：)/,'<b>$1</b>')}</p>`).join('');
 }
-function englishPassage(value) {
-  const sentences=value.match(/\S[\s\S]*?(?:[.!?][”"’']*(?=\s|$)|$)/g)||[];
-  return `<ol class="english passage" lang="en" role="list">${sentences.map(sentence=>`<li>${esc(sentence)}</li>`).join(' ')}</ol>`;
+// Paragraph breaks follow changes of idea in the nine assigned readings.
+function englishPassage(item) {
+  const breaks=[[3,5,7],[2,5],[4,6],[],[3],[4],[4,6],[3],[4]][Number(item.id.slice(2))-1]||[];
+  const sentences=item.a.match(/\S[\s\S]*?(?:[.!?][”"’']*(?=\s|$)|$)/g)||[item.a];
+  const paragraphs=[];
+  let start=0;
+  for(const end of [...breaks,sentences.length]){
+    paragraphs.push('<p>'+esc(sentences.slice(start,end).join(' '))+'</p>');
+    start=end;
+  }
+  return '<div class="english passage" lang="en">'+paragraphs.join(' ')+'</div>';
 }
 function contentCard(item,run) {
   const s=run.s;
   if(s==='e') {
-    return `<h2 lang="en">${esc(item.q)}</h2>${englishPassage(item.a)}`;
+    return `<h2 lang="en">${esc(item.q)}</h2>${englishPassage(item)}`;
   }
   const body=s==='m'?esc(item.a).replace(/[(（]([^()（）]+)[)）]/g,'<mark>$1</mark>'):formatAnswer(item.a);
   return `<h2 class="stem">${esc(item.q)}</h2>
-    ${s==='t'&&item.hint?`<p>指定词　<b>${esc(item.hint)}</b></p>`:''}
+    ${s==='t'&&item.hint?`<p class="given">指定词　<b>${esc(item.hint)}</b></p>`:''}
     ${s==='x'&&item.hint?`<details><summary>回忆提示</summary><p>${esc(item.hint)}</p></details>`:''}
     <div class="answer ${s==='t'?'english':''}">${body}</div>
     ${item.more?`<details><summary>展开补充知识和常见问法</summary>${formatAnswer(item.more)}</details>`:''}`;
@@ -332,10 +378,10 @@ function choiceBody(item,run,revealed) {
 function writtenBody(item,run,revealed) {
   const s=run.s;
   return `<h2 class="stem">${esc(item.q)}</h2>
-    ${item.hint?`<details ${s==='e'?'open':''}><summary>${s==='e'?'首句提示':'指定词提示'}</summary><p>${esc(item.hint)}</p></details>`:''}
+    ${item.hint&&s==='t'?`<p class="given">指定词　<b>${esc(item.hint)}</b></p>`:item.hint?`<details ${s==='e'?'open':''}><summary>首句提示</summary><p>${esc(item.hint)}</p></details>`:''}
     <textarea id="draft" rows="${s==='e'?7:4}" maxlength="6000" placeholder="${s==='e'?'默写完整段落…':s==='t'?'写下你的英文译文…':'写下答案或先在心里回忆…'}" aria-label="我的答案">${esc(state.drafts[item.id])}</textarea>
-    <small>草稿自动保存在本机</small>
-    ${revealed?`<div class="answer"><b>参考${s==='t'?'译文':s==='e'?'原文':'答案'}</b>${s==='e'?englishPassage(item.a):`<div class="${s==='t'?'english':''}">${formatAnswer(item.a)}</div>`}
+    <small>${vault.info().cloud?'草稿自动保存，联网后同步':'草稿自动保存在本机'}</small>
+    ${revealed?`<div class="answer"><b>参考${s==='t'?'译文':s==='e'?'原文':'答案'}</b>${s==='e'?englishPassage(item):`<div class="${s==='t'?'english':''}">${formatAnswer(item.a)}</div>`}
     ${item.note?`<p>${esc(item.note)}</p>`:''}</div>`:''}`;
 }
 function studyPage() {
@@ -343,7 +389,7 @@ function studyPage() {
   const {ids,pos,s}=run;
   const id=ids[pos], item=all.get(id), star=state.stars[id];
   const cards=id[1]==='c', choice=!!item.o;
-  const revealed=run.revealed[id];
+  const revealed=run.revealed[id]&&(!choice||!!run.choices[id]);
   const marked=id in run.results;
   let actions;
   if(choice) {
@@ -452,7 +498,7 @@ async function handle(buttonEl) {
   const id=run?.ids[run.pos];
   const item=all.get(id);
   switch(key) {
-    case 'close':panel.close();break;
+    case 'close':panel.close();panel.innerHTML='';break;
     case 'auth':showAuth(value);break;
     case 'eye':{
       const input=$('#password');
@@ -469,8 +515,22 @@ async function handle(buttonEl) {
       catch {openPanel('长按复制网址',`<p>${esc(url)}</p>`);}
       break;
     }
-    case 'nav':shelfSubject='';navigate(value);break;
+    case 'nav':shelfSubject='';navigate(value);if(value==='home'||value==='me')vault.sync();break;
+    case 'promote':promoteDialog();break;
+    case 'sync':
+      buttonEl.disabled=true;
+      try {await vault.sync();toast(vault.info().status);}finally {buttonEl.disabled=false;}
+      break;
     case 'logout':
+      buttonEl.disabled=true;
+      if(vault.info().dirty)await vault.sync(true);
+      if(vault.info().dirty){
+        buttonEl.disabled=false;
+        openPanel('进度还在本机',`<p>有记录尚未上传。退出后本机仍会保留，需在这里再次登录才能补同步。</p><div class="actions">${button('close','暂不退出','solid')}${button('logoutnow','仍然退出','outline')}</div>`);
+        break;
+      }
+    case 'logoutnow':
+      if(panel.open)panel.close();
       await vault.logout();
       state=null; current=null;catalog=null;user='';
       history.replaceState(null,'');
@@ -502,7 +562,8 @@ async function handle(buttonEl) {
       buttonEl.setAttribute('aria-label',state.stars[id]?'取消收藏':'收藏本条');
       save();toast(state.stars[id]?'已收藏':'已取消收藏');break;
     case 'pick':{
-      if(run.revealed[id])return;
+      if(run.revealed[id]&&run.choices[id])return;
+      delete run.revealed[id];
       const picked=run.choices[id]||'';
       const result=picked.includes(value)?picked.replace(value,''):[...picked,value].sort().join('');
       run.choices[id]=item.a.length===1?value:result;
@@ -555,6 +616,25 @@ window.addEventListener('DOMContentLoaded',async()=>{
     for(const row of [...value.cards,...value.questions]) all.set(row.id,row);
   }
   if('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  vault.watch((text,changed)=>{
+    const label=$('#sync-status');
+    if(label)label.textContent=text;
+    if(!state||!changed||panel.open)return;
+    if(screen==='learn' && !state.sessions[current])return navigate('home');
+    if(screen==='learn'&&document.activeElement?.id==='draft')return;
+    if(screen==='learn'||screen==='done')toast('已载入其他设备的进度');
+    if(screen==='done'&&!state.sessions[current])return navigate('home');
+    render(screen,false);
+  });
+  const refresh=()=>{if(state && !document.hidden)vault.sync();};
+  window.addEventListener('online',refresh);
+  window.addEventListener('pageshow',refresh);
+  window.addEventListener('pagehide',()=>{if(vault.info().dirty)vault.sync(true);});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){if(vault.info().dirty)vault.sync(true);}
+    else refresh();
+  });
+  setInterval(()=>{if(screen!=='learn'||vault.info().dirty)refresh();},30000);
   const saved=await vault.restore();
   if(saved)openHome(saved.name,saved.state);
   else showAuth();
