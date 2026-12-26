@@ -256,7 +256,7 @@ function catalogPage() {
 }
 function startRun(s,mode,ids,number=0,pos=0) {
   current=s+mode;
-  state.sessions[current]={s,mode,ids,number,pos,results:{},choices:{},revealed:{},view:'original'};
+  state.sessions[current]={s,mode,ids,number,pos,results:{},choices:{},revealed:{}};
   resumeRun(current);
 }
 function resumeRun(key) {
@@ -288,25 +288,15 @@ function relatedIDs(run) {
 function formatAnswer(value) {
   return value.split('\n').map(line=>`<p>${esc(line).replace(/^(\d+\. [^：]{1,22}：)/,'<b>$1</b>')}</p>`).join('');
 }
-function englishWords(text,view) {
-  if(view==='original')return esc(text);
-  let n=0;
-  return esc(text).replace(/[A-Za-z]+(?:[’'][a-zA-Z]+)*/g,word=>{
-    if(view==='initial')return word.slice(0,1)+'_'.repeat(Math.min(8,word.length-1));
-    if(word.length<4 || n++%2===1)return word;
-    return `<button data-action="blank" class="blank" aria-label="看这个词" data-word="${esc(word)}">${'_'.repeat(Math.min(word.length,10))}</button>`;
-  });
-}
 function contentCard(item,run) {
   const s=run.s;
   if(s==='e') {
-    const modes=[['original','原文'],['cloze','挖空'],['initial','首字母']];
-    return `<h2>${esc(item.q)}</h2><div class="switch">${modes.map(([key,v])=>button('view:'+key,v,run.view===key?'active':'')).join('')}</div>
-      <div class="prose english">${englishWords(item.a,run.view)}</div>`;
+    return `<h2>${esc(item.q)}</h2><p class="english">${esc(item.a)}</p>`;
   }
   const body=s==='m'?esc(item.a).replace(/[(（]([^()（）]+)[)）]/g,'<mark>$1</mark>'):formatAnswer(item.a);
   return `<h2 class="stem">${esc(item.q)}</h2>
-    ${item.hint?`<details><summary>${s==='x'?'回忆提示':'指定词提示'}</summary><p>${esc(item.hint)}</p></details>`:''}
+    ${s==='t'&&item.hint?`<p>指定词　<b>${esc(item.hint)}</b></p>`:''}
+    ${s==='x'&&item.hint?`<details><summary>回忆提示</summary><p>${esc(item.hint)}</p></details>`:''}
     <div class="answer ${s==='t'?'english':''}">${body}</div>
     ${item.more?`<details><summary>展开补充知识和常见问法</summary>${formatAnswer(item.more)}</details>`:''}`;
 }
@@ -498,8 +488,6 @@ async function handle(buttonEl) {
       buttonEl.innerHTML=icon('star',23,state.stars[id]);
       buttonEl.setAttribute('aria-label',state.stars[id]?'取消收藏':'收藏本条');
       save();toast(state.stars[id]?'已收藏':'已取消收藏');break;
-    case 'view':run.view=value;save();render('learn',false);break;
-    case 'blank':buttonEl.textContent=buttonEl.dataset.word;break;
     case 'pick':{
       if(run.revealed[id])return;
       const picked=run.choices[id]||'';

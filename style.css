@@ -137,7 +137,6 @@ summary{cursor:pointer;color:#44685a;line-height:1.95;font-size:15px}
 .answer p:last-child,.feedback p:last-child{margin-bottom:0}
 mark{background:#fee1a4;color:inherit;padding:0 .15em;border-radius:3px}
 .english{font:21px/1.8 Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
-.blank{font:inherit;color:var(--green);background:#f0f4e8;min-width:30px}
 .study-action{margin:25px 0 16px}
 .pager button,.leave{color:var(--muted);min-height:40px;font-size:15px}
 .pager button:disabled{opacity:.5}
