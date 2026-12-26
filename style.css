@@ -290,3 +290,9 @@ dialog p{font-size:15px;margin:14px 0}
   .install{margin-top:23px;padding-top:16px}
   .auth-switch{margin:21px 0 18px}
 }
+
+/* Long chapter titles and full-chapter navigation on narrow screens. */
+.chapter-groups .group-text b{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45}
+.study.x .steps{flex-wrap:wrap}
+.study.x .steps button{flex:0 0 32px;min-width:32px}
+.learn .topbar h2,.done .topbar h2{min-width:0;overflow-wrap:anywhere;text-align:center}

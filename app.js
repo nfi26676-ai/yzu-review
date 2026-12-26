@@ -224,27 +224,48 @@ function widthFor(s,mode) {
 }
 const labelFor = mode=>({cards:'背诵',questions:'练习',wrong:'错题重做',stars:'收藏复习',search:'查找',weak:'回顾'})[mode];
 function sessionTitle(run) {
+  if(run.s==='x' && run.mode==='questions'){
+    const group=theoryPracticeGroups().find(g=>sameRun(g.items,run));
+    return '习概 · '+(group?.title||'上次练习');
+  }
   return subjects[run.s].name+' · '+labelFor(run.mode)+(run.number?'第 '+run.number+' 组':'');
+}
+function sameRun(rows,run){
+  return !!run && rows.length===run.ids.length && rows.every((r,i)=>r.id===run.ids[i]);
+}
+function theoryPracticeGroups(){
+  const {questions,chapters}=subjectData('x');
+  const result=[];
+  // The original guide ID determines order within its chapter.
+  const objective=questions.filter(q=>q.o).sort((a,b)=>Number(a.id.slice(2))-Number(b.id.slice(2)));
+  chapters.forEach((title,chapter)=>{
+    const items=objective.filter(q=>q.chapter===chapter);
+    if(!items.length)return;
+    const single=items.filter(q=>q.kind==='单选').length;
+    const multi=items.filter(q=>q.kind==='多选').length;
+    result.push({section:'chapter',title,caption:'单选 '+single+' 题 · 多选 '+multi+' 题',items});
+  });
+  // Preserve existing recall items separately; each objective appears once.
+  for(const cards of chunksFor('x','cards')){
+    const ids=new Set(cards.map(c=>c.id));
+    const items=questions.filter(q=>ids.has(q.link)&&!q.o);
+    if(items.length)result.push({section:'recall',title:'考点 '+cards.map(c=>c.id.slice(2).padStart(2,'0')).join('、')+' 自测',caption:'原有要点默写',items});
+  }
+  // The two existing comprehensive groups retain their order and answers.
+  const written=questions.filter(q=>!q.o&&!q.link);
+  for(let i=0;i<written.length;i+=subjects.x.practice){
+    result.push({section:'written',title:'综合练习 '+(Math.floor(i/subjects.x.practice)+1),caption:'材料分析与论述',items:written.slice(i,i+subjects.x.practice)});
+  }
+  return result;
 }
 function chunksFor(s,mode) {
   const items=subjectData(s)[mode];
   const list=[];
   const size=widthFor(s,mode);
   let index=0;
-  if(s==='x' && mode==='questions') {
-    for(const cards of chunksFor('x','cards')) {
-      const end=index + 2*cards.length;
-      list.push(items.slice(index,end));
-      index=end;
-    }
-  }
+  if(s==='x' && mode==='questions') return theoryPracticeGroups().map(g=>g.items);
   while(index<items.length) {
     let end=Math.min(index+size,items.length);
-    // Keep long-answer recall, choice drills and written work in their own sections.
-    if(s==='x' && mode==='questions') {
-      const kind=x=>x.link?'recall':x.o?'objective':'essay';
-      for(let j=index+1;j<end;j++) if(kind(items[j])!==kind(items[index])) {end=j;break;}
-    }
     if(s==='x' && mode==='cards' && items.length-end===1 && size===2) end++;
     if(s==='x' && mode==='cards' && items.length-end===1 && size===3) end--;
     list.push(items.slice(index,end));
@@ -258,11 +279,13 @@ function topBar(back,title,extra='') {
 function catalogPage() {
   const {s,mode}=catalog;
   const cards=mode==='cards';
-  const chunks=chunksFor(s,mode), rows=subjectData(s)[mode], meta=subjects[s];
+  const theoryGroups=s==='x'&&!cards?theoryPracticeGroups():null;
+  const chunks=theoryGroups?theoryGroups.map(g=>g.items):chunksFor(s,mode), rows=subjectData(s)[mode], meta=subjects[s];
   const linked=state.sessions[s+'weak'];
   const key=!cards&&linked&&!linked.finished&&linked.touched>(state.sessions[s+mode]?.touched||0)?s+'weak':s+mode;
   const run=state.sessions[key];
   const resume=run&&!run.finished;
+  const resumeIndex=resume?(theoryGroups?chunks.findIndex(group=>sameRun(group,run)):run.number-1):-1;
   const pendingIndex=chunks.findIndex(group=>completed(group)!==group.length);
   const next=Math.max(pendingIndex,0);
   const n=completed(rows);
@@ -274,32 +297,38 @@ function catalogPage() {
     pos+=items.length;
     const count=completed(items);
     const finished=count===items.length;
-    const focus=resume?i+1===run.number:i===pendingIndex;
+    const focus=resume?i===resumeIndex:i===pendingIndex;
     let title=`第 ${from}–${pos} ${cards?'条':'题'}`;
     if(s==='e')title=items[0].q;
     if(s==='t')title=`第 ${from}–${pos} 句`;
     if(s==='x' && cards)title='考点 '+items.map(item=>item.id.slice(2).padStart(2,'0')).join('、');
     const topics=[...new Set(items.map(item=>subjectData(s).groups[item.g]))];
     let caption=topics.slice(0,2).join(' · ');
-    if(s==='x' && !cards)caption=items[0].link?'对应背诵第 '+(i+1)+' 组 · 选择与自测':items[0].o?caption:'材料分析与论述';
+    if(theoryGroups){title=theoryGroups[i].title;caption=theoryGroups[i].caption;}
     if(s==='m')caption=cards?'原编号 '+items[0].id.slice(2)+'–'+items.at(-1).id.slice(2):from<=230?'对应背诵第 '+(i+1)+' 组':'综合练习';
     if(s==='t')caption=items[0].q;
     if(s==='e')caption=items[0].a.slice(0,54)+'…';
     const status=finished?tick+' 已完成':count+'/'+items.length;
-    return button(resume&&i+1===run.number?action:'group:'+i,
+    return button(resume&&i===resumeIndex?action:'group:'+i,
       `<span class="group-no">${String(i+1).padStart(2,'0')}</span><span class="group-text"><b>${esc(title)}</b><small>${esc(caption)}</small></span>
       <span class="count ${finished?'green':''}">${status}</span>${nextIcon}`,'group '+(focus?'focus':''));
-  }).join('');
+  });
+  const groupMarkup=theoryGroups?[
+    ['chapter','按章节练习','导论＋17章 · 原题顺序'],
+    ['recall','原有考点自测','配套背诵'],
+    ['written','综合练习','原材料分析与论述']
+  ].map(([section,title,caption])=>`<div class="sectionhead row between"><h3>${title}</h3><small>${caption}</small></div><div class="groups ${section==='chapter'?'chapter-groups':''}">${parts.filter((_,i)=>theoryGroups[i].section===section).join('')}</div>`).join(''):`<div class="groups">${parts.join('')}</div>`;
+  const startLabel=resume?(theoryGroups?'继续上次练习':'继续第 '+run.number+' 组'):pendingIndex<0?'从头复习':theoryGroups?'开始下一项练习':'开始第 '+(next+1)+' 组';
   return `${topBar('nav:home',meta.name,tool('search:'+s,'search','搜索本课程'))}
     <div class="sheet ${s}">
     <div class="switch">${button('catalog:'+s+':cards',icon('cards',19)+'背诵',cards?'active':'')}${button('catalog:'+s+':questions',icon('pen',18)+'练习',cards?'':'active')}</div>
     <div class="row between"><h3>${summary}进度</h3><b>${n} / ${rows.length}</b></div>${progress(n,rows.length)}
-    <div class="row between controls"><small>共 ${chunks.length} 组 · 顺序${summary}</small>
-    ${s==='x'&&cards?`<div class="segment">${[2,3].map(w=>button('size:'+w,w+' 个一组',w===widthFor(s,mode)?'active':'')).join('')}</div>`:s==='x'?'<small>先练考点，再做综合题</small>':`<small>每组 ${widthFor(s,mode)} ${cards?'条':'题'}</small>`}</div>
-    ${button(action,(resume?'继续第 '+run.number+' 组':pendingIndex<0?'从头复习':'开始第 '+(next+1)+' 组')+icon('go',18),'solid full')}
+    <div class="row between controls"><small>${theoryGroups?'18 个章节 · 按原题顺序':'共 '+chunks.length+' 组 · 顺序'+summary}</small>
+    ${s==='x'&&cards?`<div class="segment">${[2,3].map(w=>button('size:'+w,w+' 个一组',w===widthFor(s,mode)?'active':'')).join('')}</div>`:s==='x'?'<small>单选与多选同章；综合练习保留</small>':`<small>每组 ${widthFor(s,mode)} ${cards?'条':'题'}</small>`}</div>
+    ${button(action,startLabel+icon('go',18),'solid full')}
     </div>
     <div class="sectionhead row between"><h3>分组目录</h3><small>${cards?'已掌握':'已答对'} ${mastered(rows)} / ${rows.length}</small></div>
-    <div class="groups">${parts}</div>`;
+    ${groupMarkup}`;
 }
 function startRun(s,mode,ids,number=0,pos=0) {
   current=s+mode;
@@ -444,7 +473,9 @@ function summaryPage() {
   const {mode,ids,s}=run;
   const pending=ids.filter(k=>!(k in run.results));
   const weak=ids.filter(k=>run.results[k]===false);
-  const next=['cards','questions'].includes(mode)&&chunksFor(s,mode).length>run.number;
+  const groups=['cards','questions'].includes(mode)?chunksFor(s,mode):[];
+  const groupIndex=s==='x'&&mode==='questions'?groups.findIndex(g=>sameRun(g,run)):run.number-1;
+  const next=groupIndex>=0&&groups.length>groupIndex+1;
   const cards=mode==='cards';
   return `${topBar('leave',sessionTitle(run))}
     <section class="sheet summary">
@@ -453,7 +484,7 @@ function summaryPage() {
     <p>${cards?'已掌握':'答对'} ${ids.length-weak.length-pending.length} 项　·　待回顾 ${weak.length} 项</p>
     ${pending.length?button('jump:'+ids.indexOf(pending[0]),'继续未完成的内容','solid full'):''}
     ${cards&&!pending.length?button('related','练这组 '+relatedIDs(run).length+' 题 '+icon('go',18),'solid full'):''}
-    ${next&&!pending.length?button('group:'+run.number,'下一组'+labelFor(mode)+nextIcon,(cards?'outline':'solid')+' full'):''}
+    ${next&&!pending.length?button('group:'+(groupIndex+1),'下一组'+labelFor(mode)+nextIcon,(cards?'outline':'solid')+' full'):''}
     ${mode==='weak'&&!pending.length&&chunksFor(s,'cards').length>run.number?button('nextcards','继续背下一组'+nextIcon,'solid full'):''}
     ${weak.length?button('retry','重练这 '+weak.length+' 项','outline full'):''}
     ${button('leave','返回目录','textbtn')}</section>`;
