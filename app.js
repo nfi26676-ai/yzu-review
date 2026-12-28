@@ -427,18 +427,6 @@ function contentCard(item,run) {
     <div class="answer ${s==='t'?'english':''}">${body}</div>
     ${item.more?`<details><summary>展开补充知识和常见问法</summary>${formatAnswer(item.more)}</details>`:''}`;
 }
-// Display one answer position for each correct choice, preserving original data.
-// A single answer that already contains several ordered fills is not expanded.
-function choiceStem(item) {
-  if(item.kind!=='多选')return item.q;
-  const blank=/[（(][\s　]*[）)]/g;
-  const n=(item.q.match(blank)||[]).length;
-  const slots=Array.from({length:item.a.length},()=>'(　)').join('、').replace(/\(/g,'（').replace(/\)/g,'）');
-  if(n===1)return item.q.replace(blank,slots);
-  if(n===0)return item.q+'　'+slots;
-  // Existing explicit multi-position questions already have the matching number.
-  return item.q;
-}
 function choiceBody(item,run,revealed) {
   const picked=run.choices[item.id]||'';
   const opts=choiceOrder(item,run).map((source,i)=>{
@@ -451,7 +439,7 @@ function choiceBody(item,run,revealed) {
       `aria-pressed="${chosen}" ${revealed?'disabled':''}`);
   }).join('');
   const ok=picked===item.a;
-  return `<h2 class="stem">${esc(choiceStem(item))}</h2><div class="options">${opts}</div>
+  return `<h2 class="stem">${esc(item.q)}</h2><div class="options">${opts}</div>
     ${revealed?`<div class="feedback ${ok?'':'mistake'}"><b>${ok?'回答正确':'已加入错题本'}</b><p>你的答案　${displayAnswer(item,run,picked)||'未选择'}</p><p>参考答案　${displayAnswer(item,run,item.a)}</p>
       ${item.note?`<p>${esc(item.note)}</p>`:''}</div>`:''}`;
 }
